@@ -9,8 +9,8 @@
 <text x="48" y="212" font-size="15" fill="#e2e8f0" opacity=".92" font-family="Segoe UI,Helvetica,Arial,sans-serif">misbehaves in production nobody will know: it has no logs worth</text>
 <text x="48" y="234" font-size="15" fill="#e2e8f0" opacity=".92" font-family="Segoe UI,Helvetica,Arial,sans-serif">reading, no metrics, no traces. Everything you used in the last days</text>
 <text x="48" y="256" font-size="15" fill="#e2e8f0" opacity=".92" font-family="Segoe UI,Helvetica,Arial,sans-serif">of the course comes from services that were built to be observed. Take…</text>
-<rect x="48" y="288" width="122" height="32" rx="16" fill="#ffffff" fill-opacity=".14" stroke="#fde047" stroke-opacity=".7"/><text x="62" y="309" font-size="14" fill="#ffffff" font-family="Segoe UI,Helvetica,Arial,sans-serif">105-120 min</text>
-<rect x="182" y="288" width="286" height="32" rx="16" fill="#ffffff" fill-opacity=".14" stroke="#fde047" stroke-opacity=".7"/><text x="196" y="309" font-size="14" fill="#ffffff" font-family="Segoe UI,Helvetica,Arial,sans-serif">Cost: free on your own machine</text>
+<rect x="48" y="288" width="114" height="32" rx="16" fill="#ffffff" fill-opacity=".14" stroke="#fde047" stroke-opacity=".7"/><text x="62" y="309" font-size="14" fill="#ffffff" font-family="Segoe UI,Helvetica,Arial,sans-serif">90-105 min</text>
+<rect x="174" y="288" width="286" height="32" rx="16" fill="#ffffff" fill-opacity=".14" stroke="#fde047" stroke-opacity=".7"/><text x="188" y="309" font-size="14" fill="#ffffff" font-family="Segoe UI,Helvetica,Arial,sans-serif">Cost: free on your own machine</text>
 <g transform="translate(750,73)">
 <circle cx="110" cy="100" r="30" fill="none" stroke="#fde047" stroke-opacity=".35"/>
 <circle cx="110" cy="100" r="60" fill="none" stroke="#fde047" stroke-opacity=".35"/>

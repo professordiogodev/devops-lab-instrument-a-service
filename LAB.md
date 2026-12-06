@@ -24,7 +24,7 @@ You will open the gate without changing a single thing the service does: three s
 > - Check all three in Prometheus, Jaeger and the container logs, then let the checker do it
 > - Tear down and prove it
 
-**Time:** 105-120 min | **Cost:** free | **You need:** Docker with Compose v2, curl, Python 3 and a terminal. On Windows use WSL.
+**Time:** 90-105 min | **Cost:** free | **You need:** Docker with Compose v2, curl, Python 3 and a terminal. On Windows use WSL.
 
 ---
 
@@ -60,6 +60,52 @@ Add a business line `points added` at `info` level with the **customer id** but 
 docker compose logs loyalty | tail -5
 ```
 
+<details>
+<summary>Stuck? Show the formatter and the shape of the middleware</summary>
+
+First the formatter and the logger. It is complete: read it, then paste it into `service/app.py` (add the imports it needs at the top: `json`, `logging`, `sys`, `from contextvars import ContextVar`, and `from opentelemetry import trace`). Nothing needs installing: the packages are already in `service/requirements.txt`.
+
+```python
+REQ_ID = ContextVar("request_id", default="")
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record):
+        ctx = trace.get_current_span().get_span_context()
+        o = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(record.created)), "level": record.levelname.lower(),
+             "service": "loyalty", "msg": record.getMessage(), "request_id": REQ_ID.get(),
+             "trace_id": format(ctx.trace_id, "032x") if ctx.is_valid else ""}
+        o.update(getattr(record, "fields", {}))      # extra fields: method, route, status, duration_ms, customer
+        return json.dumps(o)
+
+
+handler = logging.StreamHandler(sys.stdout)
+handler.setFormatter(JsonFormatter())
+log = logging.getLogger("loyalty")
+log.handlers[:] = [handler]
+log.setLevel(logging.INFO)
+log.propagate = False
+```
+
+Now the middleware. The shape is below; the three `...` are yours. You write an extra field with `log.info("request", extra={"fields": {"method": ..., "route": ..., "status": ..., "duration_ms": ...}})`, and the `route` is explained in Part 2:
+
+```python
+@app.middleware("http")
+async def observe(request: Request, call_next):
+    rid = ...                          # the X-Request-ID header, or a new uuid4().hex
+    REQ_ID.set(rid)
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed = time.perf_counter() - start
+    ...                                # put rid in the X-Request-ID response header
+    ...                                # one access line with the fields above (duration_ms is a number)
+    return response
+```
+
+And in `add_points`, after the points are added: `log.info("points added", extra={"fields": {"customer": customer}})`.
+
+</details>
+
 ---
 
 ## Part 2 - Metrics
@@ -79,6 +125,32 @@ For the histogram choose buckets around what matters. This service answers in ab
 
 Count `/healthz` and `/readyz`, but not `/metrics` itself. Check in Prometheus (Status > Targets, then graph `rate(loyalty_http_requests_total[1m])`).
 
+<details>
+<summary>Stuck? Show the four metrics and where to count</summary>
+
+The four definitions (imports: `from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest` and `from fastapi import Response`). The `buckets` are your decision, so they are left empty: pick upper bounds in seconds around 0.005 and 0.05:
+
+```python
+REQUESTS = Counter("loyalty_http_requests_total", "HTTP requests", ["method", "route", "status"])
+LATENCY = Histogram("loyalty_http_request_duration_seconds", "HTTP request duration", ["method", "route"], buckets=(...))
+IN_FLIGHT = Gauge("loyalty_http_requests_in_flight", "Requests being served")
+POINTS = Counter("loyalty_points_awarded_total", "Points awarded, bonus included")
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+```
+
+Where the numbers change:
+
+- `REQUESTS.labels(method, route, str(status)).inc()` and `LATENCY.labels(method, route).observe(elapsed)` in your middleware, once per request. The route template is only known **after** routing, so read it after `call_next`: `route = getattr(request.scope.get("route"), "path", "unmatched")`.
+- `IN_FLIGHT.inc()` before `call_next` and `IN_FLIGHT.dec()` after it. Put the `dec()` in a `finally:`, or a request that raises an error is counted as in flight for ever.
+- Skip `/metrics` itself at the top of the middleware: `if request.url.path == "/metrics": return await call_next(request)`.
+- `POINTS.inc(...)` in `add_points`, with the points **plus** the bonus.
+
+</details>
+
 > **Predict** If you used the real path as the `route` label and 1,000 different customers called the service, how many series would `loyalty_http_requests_total` have? And what if you added the `request_id` as a label?
 
 ---
@@ -90,6 +162,33 @@ If `OTEL_EXPORTER_OTLP_ENDPOINT` is set (it is, in the provided `compose.yaml`),
 Then add **your own span** around the call to `compute_bonus()`, named `compute_bonus`, with the attribute `points`. The framework span tells you that the request took 60 ms. Yours tells you that 50 of them were spent in the rules engine.
 
 Finally connect the signals: the access log line already has a `trace_id` field. Fill it from the current span (`trace.get_current_span().get_span_context()`, formatted as 32 hex characters). Now you can take a `trace_id` from a log line, paste it into Jaeger, and see the whole request.
+
+<details>
+<summary>Stuck? Show the tracing set-up</summary>
+
+Put this at the **bottom** of `service/app.py`, after every route and your middleware are defined (that is what makes the instrumentation wrap yours). The exporter needs the full URL, which ends in `/v1/traces`. Imports: `os` and `from opentelemetry import trace`.
+
+```python
+tracer = trace.get_tracer("loyalty")
+
+endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+if endpoint:
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+    provider = TracerProvider(resource=Resource.create({"service.name": os.environ.get("OTEL_SERVICE_NAME", "loyalty")}))
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint.rstrip("/") + "/v1/traces")))
+    trace.set_tracer_provider(provider)
+    tracer = trace.get_tracer("loyalty")
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,readyz,metrics")
+```
+
+Your own span goes in `add_points`, around the slow call: `with tracer.start_as_current_span("compute_bonus") as span:`, then `span.set_attribute("points", p.points)` and `bonus = compute_bonus(p.points)` inside the `with`. The `trace_id` for your log line was already handled by the formatter in Part 1.
+
+</details>
 
 > **Think** The OpenTelemetry middleware must wrap yours, so that when your middleware runs there is already an active span. In what order did you register them, and why does the order matter in a "last added is outermost" system?
 

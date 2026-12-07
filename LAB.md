@@ -39,6 +39,8 @@ curl -s localhost:8080/points/ana
 docker compose logs loyalty
 ```
 
+Run it **without** `sudo`.
+
 `setup.sh` builds the service (`service/app.py` is the only file you edit) and starts it with a **Prometheus** (http://localhost:9096) that scrapes it and a **Jaeger** (http://localhost:16686) that receives its traces. The service answers. The logs contain nothing about your requests. Read `service/app.py`: it is 50 lines. The three TODO blocks at the bottom are the specification. Run `./setup.sh` again after each change to rebuild.
 
 > **Think** Before you write anything: for each of these three questions, which signal would you reach for first? *"Is the loyalty service up and answering?"*, *"Why was this one customer's request slow at 14:32?"*, *"How many points do we award per hour?"* Keep your answers for question 6 of your submission.
